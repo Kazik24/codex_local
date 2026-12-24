@@ -1,0 +1,3 @@
+[submodule "codex"]
+	path = codex
+	url = git@github.com:Kazik24/codex.git

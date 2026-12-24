@@ -1,0 +1,7 @@
+**
+!Dockerfile
+!*.sh
+!artifacts.lock
+!node-tools/
+!node-tools/package.json
+!node-tools/package-lock.json
