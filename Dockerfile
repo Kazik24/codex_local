@@ -1,14 +1,16 @@
 # syntax=docker/dockerfile:1
 # Reconstructed from image config sha256:dbe27043c63409547b7b5d2ee50d0e80557f9e483ce1b8fa9447573aa27f3a30
-# Target: linux/amd64, built 2026-11-13, Codex 0.169.0.
+# Pinned-release mode reproduces Codex 0.169.0; the default builds the local fork.
 # Upstream source: https://github.com/sayem314/ai-agents/tree/1efd691294b852edae0200fc9c863cf8ccbe187f/docker
 # Combines the original lang-full and Codex Dockerfiles into one build.
 # Rust defaults to the latest stable 1.x; other base images remain pinned.
 # Build: docker build --pull --platform=linux/amd64 -t ai-agents-codex:reconstructed .
 # Pin Rust with --build-arg RUST_VERSION=1.100.0; --pull refreshes mutable tags.
+# Use --build-arg CODEX_SOURCE=pinned for the release instead of the fork.
 # Recreates installed software/configuration; timestamps, apt packages and
 # installer-generated state prevent a guarantee of the original image ID.
 ARG RUST_VERSION=1
+ARG CODEX_SOURCE=fork
 
 FROM node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496 AS node
 ARG PNPM_VERSION=12.18.0
@@ -68,7 +70,7 @@ RUN bash /tmp/install-login-path.sh && rm /tmp/install-login-path.sh \
 
 LABEL org.opencontainers.image.title="ai-agents-lang-full"
 
-FROM lang
+FROM lang AS codex-pinned
 
 ARG TARGETARCH
 ARG CODEX_VERSION=0.169.0
@@ -80,6 +82,45 @@ RUN chmod +x /tmp/install-codex.sh \
     && CODEX_VERSION="${CODEX_VERSION}" TARGETARCH="${TARGETARCH}" /tmp/install-codex.sh \
     && rm /tmp/install-codex.sh
 
+FROM lang AS codex-fork
+
+ARG TARGETARCH
+ARG CODEX_BUILD_PROFILE=release
+ARG CODEX_BUILD_JOBS=2
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends cmake libcap-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY build-codex-fork.py snapshot-archive.py /tmp/
+RUN --mount=type=bind,source=codex,target=/build/codex \
+    --mount=type=bind,source=resources,target=/build/resources \
+    --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=codex-fork-rustup-${TARGETARCH},target=/usr/local/rustup,sharing=locked \
+    --mount=type=cache,id=codex-fork-target-${TARGETARCH},target=/build/target,sharing=locked \
+    --mount=type=cache,id=codex-fork-downloads-${TARGETARCH},target=/build/downloads,sharing=locked \
+    CODEX_ARCHIVE_ROOT=/build CARGO_TARGET_DIR=/build/target python3 /tmp/build-codex-fork.py \
+        --source /build/codex --arch "${TARGETARCH}" \
+        --profile "${CODEX_BUILD_PROFILE}" --jobs "${CODEX_BUILD_JOBS}" \
+        --download-cache /build/downloads
+
+# BuildKit builds only the selected branch and its dependencies.
+FROM codex-${CODEX_SOURCE} AS codex-selected
+
+FROM lang AS final
+ARG CODEX_SOURCE
+
+ENV PATH="/root/.local/bin:${PATH}"
+
+COPY --from=codex-selected /opt/codex /opt/codex
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libcap2 \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /root/.local/bin \
+    && ln -s /opt/codex/packages/standalone/current/bin/codex /root/.local/bin/codex \
+    && codex --version
+
 COPY install-login-path.sh /tmp/install-login-path.sh
 RUN bash /tmp/install-login-path.sh && rm /tmp/install-login-path.sh
 
@@ -88,3 +129,4 @@ ENTRYPOINT ["codex"]
 CMD []
 
 LABEL org.opencontainers.image.title="ai-agents-codex"
+LABEL ai-agents.codex.source="${CODEX_SOURCE}"
