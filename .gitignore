@@ -1,0 +1,15 @@
+# Python bytecode and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Extracted snapshots; archives, manifests and checksums remain tracked
+/resources/frozen/????-??-??/
+
+# Local editor and OS files
+.idea/
+.vscode/
+.DS_Store
+*~

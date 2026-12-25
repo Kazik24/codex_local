@@ -1,0 +1,3 @@
+# Preserve hashed snapshot bytes across platforms and Git autocrlf settings.
+2026-12-17/** -text
+*.tar.gz -text
