@@ -2,6 +2,7 @@
 !Dockerfile
 !*.sh
 !build-codex-fork.py
+!compile_codex_fork.py
 !artifacts.lock
 !node-tools/
 !node-tools/package.json
