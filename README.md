@@ -26,14 +26,40 @@ checksum-verified release installer and does not compile the fork.
 | `CODEX_VERSION` | `0.169.0` | Pinned release |
 | `CODEX_BUILD_PROFILE` | `release` | Fork Cargo profile: `release`, `dev` or the faster `dev-small` |
 | `CODEX_BUILD_JOBS` | `2` | Fork compilation concurrency |
-| `RUST_VERSION` | `1` | Image's general Rust tooling; fork compilation uses its own `rust-toolchain.toml` |
+| `RUST_VERSION` | `stable` | Rustup toolchain for the image's general Rust tooling; fork compilation uses its own `rust-toolchain.toml` |
 
-`build-codex-fork.py` runs inside the fork builder stage. It verifies
-`resources/frozen/2026-12-17.tar.gz`, installs the fork's pinned Rust toolchain, downloads
-the V8 archive/bindings pinned in its `MODULE.bazel`, and builds with
-`cargo build --locked`. The fork's package assembler installs the CLI, code-mode
-host, executor, bubblewrap, checksum-verified ripgrep and frozen resources.
-Rust toolchains, Cargo dependencies, build outputs and V8 downloads use BuildKit caches.
+The Rust stage uses `debian:bookworm-slim` and installs Rust through rustup,
+so it does not depend on a matching `rust:<version>-bookworm` image being published.
+`stable` selects the latest stable toolchain when the installation layer runs;
+Docker can reuse a cached layer on subsequent builds. Refresh it explicitly with:
+
+```sh
+docker build --pull --no-cache-filter rust -t local-codex .
+```
+
+To select an exact published Rust release, pass `--build-arg RUST_VERSION=1.100.0`.
+The fork compiler remains pinned separately by `codex/codex-rs/rust-toolchain.toml`.
+
+The independent `codex-compile` stage runs `compile_codex_fork.py` on a minimal
+Bookworm builder. Its inputs are the compiler helper, `codex/codex-rs`,
+`codex/MODULE.bazel` (the pinned V8 archive/bindings), architecture, build profile
+and job count. It installs the fork's pinned Rust toolchain and uses
+`cargo build --locked`. The four resulting executables are saved as regular
+files in the compiled image layer, outside the Cargo cache mounts.
+
+The `codex-fork` stage runs `build-codex-fork.py --binaries-dir` to package those
+executables with the verified `resources/frozen/2026-12-17.tar.gz` snapshot and
+checksum-verified ripgrep. This mode never invokes Cargo, rustc or rustup.
+Changing snapshot data or packaging scripts reruns packaging while reusing the
+compiled Docker layer, even if the Cargo target cache is empty. General Rust,
+Node, Go and other runtime-image changes also leave compilation independent.
+Compiler source/helper, native dependency, profile or architecture changes can
+invalidate compilation; Rust toolchains, Cargo dependencies, build outputs and
+V8 downloads still have BuildKit caches to accelerate that case. Removing the
+compiled image-layer cache requires compiling again.
+
+For native builds outside Docker, `build-codex-fork.py` without `--binaries-dir`
+still compiles and packages the fork in one invocation.
 
 The final image contains the selected package under
 `/opt/codex/packages/standalone`, with `codex` on `PATH`. Source trees, Cargo build
@@ -58,9 +84,9 @@ and readable manifests. The Docker helper extracts and verifies them in its
 build cache; the installed package contains regular frozen files.
 
 ```sh
-./snapshot-codex-data.sh --verify
-./snapshot-codex-data.sh --create 2026-12-18
-./snapshot-codex-data.sh --extract resources/frozen/2026-12-17
+./snapshot-archive.py --verify
+./snapshot-archive.py --create 2026-12-18
+./snapshot-archive.py --extract resources/frozen/2026-12-17
 ```
 
 Extraction is explicit for source builds. Extracted snapshot directories are
