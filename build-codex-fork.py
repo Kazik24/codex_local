@@ -16,6 +16,7 @@ def main(argv=None):
     parser.add_argument("--arch", choices=TARGETS, default=os.environ.get("TARGETARCH"), required="TARGETARCH" not in os.environ)
     parser.add_argument("--profile", choices=("release", "dev", "dev-small"), default="release")
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--linker", choices=("lld", "mold"), default="lld")
     parser.add_argument("--download-cache", type=Path, default=Path(tempfile.gettempdir()) / "codex-fork-downloads")
     parser.add_argument("--install-root", type=Path, default=Path("/opt/codex/packages/standalone"))
     parser.add_argument("--binaries-dir", type=Path, help="Package prebuilt executables without invoking Rust or Cargo")
@@ -41,7 +42,8 @@ def main(argv=None):
     output = args.binaries_dir
     if output is None:
         output = compile_fork(source, args.arch, args.profile, args.jobs,
-                              args.download_cache, args.download_cache.resolve() / "compiled")
+                              args.download_cache, args.download_cache.resolve() / "compiled",
+                              linker=args.linker)
     output = output.resolve()
     for binary in BINARIES:
         if not (output / binary).is_file():

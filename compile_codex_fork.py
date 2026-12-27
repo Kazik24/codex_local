@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -83,7 +84,37 @@ def run(command, *, cwd=None, env=None, quiet=False):
     )
 
 
-def compile_fork(source, arch, profile, jobs, download_cache, output_dir):
+def linker_environment(env, linker):
+    env = dict(env)
+    if linker not in ("lld", "mold"):
+        raise ValueError(f"Unsupported linker: {linker}")
+    driver = "ld.lld" if linker == "lld" else "mold"
+    for executable in (driver, "clang", "readelf"):
+        if not shutil.which(executable, path=env.get("PATH")):
+            raise ValueError(f"The {linker} build requires {executable} on PATH")
+    run([driver, "--version"], env=env)
+    # Cargo gives encoded flags precedence. Preserve either form of user flags.
+    if "CARGO_ENCODED_RUSTFLAGS" in env:
+        flags = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f") if env["CARGO_ENCODED_RUSTFLAGS"] else []
+    else:
+        flags = shlex.split(env.get("RUSTFLAGS", ""))
+    # Rust >=1.90 selects bundled LLD by default on x86_64 GNU targets.
+    flags.extend(["-C", "linker=clang", "-C", "linker-features=-lld",
+                  "-C", f"link-arg=-fuse-ld={linker}"])
+    env.pop("RUSTFLAGS", None)
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    return env
+
+
+def verify_mold(executable):
+    comments = subprocess.check_output(["readelf", "-p", ".comment", executable], text=True)
+    if "mold" not in comments.lower():
+        raise ValueError(f"Executable was not linked with mold: {executable}")
+    print(f"Verified mold linker: {executable}", flush=True)
+
+
+def compile_fork(source, arch, profile, jobs, download_cache, output_dir, linker="lld"):
+    build_env = linker_environment(os.environ, linker)
     source = source.resolve()
     workspace = source / "codex-rs"
     target = TARGETS[arch]
@@ -98,7 +129,7 @@ def compile_fork(source, arch, profile, jobs, download_cache, output_dir):
     binding = download_verified(artifacts["binding"], download_cache.resolve())
     target_dir = Path(os.environ.get("CARGO_TARGET_DIR", workspace / "target")).resolve()
     env = {
-        **os.environ,
+        **build_env,
         "CODEX_REPO_ROOT": str(source),
         "CARGO_TARGET_DIR": str(target_dir),
         "RUSTY_V8_ARCHIVE": str(archive),
@@ -115,6 +146,8 @@ def compile_fork(source, arch, profile, jobs, download_cache, output_dir):
     output = target_dir / ("debug" if profile == "dev" else profile)
     output_dir.mkdir(parents=True, exist_ok=True)
     for binary in BINARIES:
+        if linker == "mold":
+            verify_mold(output / binary)
         shutil.copy2(output / binary, output_dir / binary)
     return output_dir
 
@@ -125,12 +158,14 @@ def main(argv=None):
     parser.add_argument("--arch", choices=TARGETS, required=True)
     parser.add_argument("--profile", choices=("release", "dev", "dev-small"), default="release")
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--linker", choices=("lld", "mold"), default="lld")
     parser.add_argument("--download-cache", type=Path, default=Path("/build/downloads"))
     parser.add_argument("--output-dir", type=Path, default=Path("/build/compiled"))
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
-    compile_fork(args.source, args.arch, args.profile, args.jobs, args.download_cache, args.output_dir)
+    compile_fork(args.source, args.arch, args.profile, args.jobs, args.download_cache, args.output_dir,
+                 linker=args.linker)
 
 
 if __name__ == "__main__":

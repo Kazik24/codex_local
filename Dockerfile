@@ -95,20 +95,21 @@ RUN chmod +x /tmp/install-codex.sh \
 
 FROM python:3.14-bookworm@sha256:3fe825da0a80fa8e2cd79baadeb76b03c0ddf3d6cdbc8346778a0208b9d6038c AS codex-compile
 
-ARG TARGETARCH
-ARG CODEX_BUILD_PROFILE=release
-ARG CODEX_BUILD_JOBS=2
-
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH="/usr/local/cargo/bin:${PATH}"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential pkg-config libssl-dev cmake libcap-dev git curl ca-certificates clang lld \
+        build-essential pkg-config libssl-dev cmake libcap-dev git curl ca-certificates clang lld mold \
     && rm -rf /var/lib/apt/lists/* \
     && curl --proto '=https' --tlsv1.2 -fsSLo /tmp/rustup-init.sh https://sh.rustup.rs \
     && sh /tmp/rustup-init.sh -y --no-modify-path --default-toolchain none \
     && rm /tmp/rustup-init.sh
+
+ARG TARGETARCH
+ARG CODEX_BUILD_PROFILE=release
+ARG CODEX_BUILD_JOBS
+ARG CODEX_BUILD_LINKER=mold
 
 COPY compile_codex_fork.py /tmp/
 # Only compiler inputs affect this layer; snapshots and packaging helpers do not.
@@ -121,7 +122,8 @@ RUN --mount=type=bind,source=codex/codex-rs,target=/build/codex/codex-rs \
     --mount=type=cache,id=codex-fork-downloads-${TARGETARCH},target=/build/downloads,sharing=locked \
     CARGO_TARGET_DIR=/build/target python3 /tmp/compile_codex_fork.py \
         --source /build/codex --arch "${TARGETARCH}" \
-        --profile "${CODEX_BUILD_PROFILE}" --jobs "${CODEX_BUILD_JOBS}" \
+        --profile "${CODEX_BUILD_PROFILE}" --jobs "${CODEX_BUILD_JOBS:-$(nproc)}" \
+        --linker "${CODEX_BUILD_LINKER}" \
         --download-cache /build/downloads --output-dir /build/compiled
 
 FROM lang AS codex-fork

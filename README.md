@@ -5,16 +5,16 @@ The Docker build defaults to compiling the checked-out `codex` fork. The
 
 ```sh
 git submodule update --init --recursive
-docker build --platform=linux/amd64 -t local-codex .
+docker build -t no-sync-codex --progress=plain .
 ```
 
 To install the pinned upstream release instead:
 
 ```sh
-docker build --platform=linux/amd64 \
+docker build --platform=linux/amd64 --progress=plain \
   --build-arg CODEX_SOURCE=pinned \
   --build-arg CODEX_VERSION=0.169.0 \
-  -t local-codex:pinned .
+  -t no-sync-codex:pinned .
 ```
 
 BuildKit builds only the selected branch. Pinned mode uses the existing
@@ -25,7 +25,8 @@ checksum-verified release installer and does not compile the fork.
 | `CODEX_SOURCE` | `fork` | Selects the Codex installation |
 | `CODEX_VERSION` | `0.169.0` | Pinned release |
 | `CODEX_BUILD_PROFILE` | `release` | Fork Cargo profile: `release`, `dev` or the faster `dev-small` |
-| `CODEX_BUILD_JOBS` | `2` | Fork compilation concurrency |
+| `CODEX_BUILD_JOBS` | Available logical CPUs (`nproc`) | Fork compilation concurrency; override with `--build-arg CODEX_BUILD_JOBS=<num>` |
+| `CODEX_BUILD_LINKER` | `mold` | Use mold or select `lld` for LLVM LLD |
 | `RUST_VERSION` | `stable` | Rustup toolchain for the image's general Rust tooling; fork compilation uses its own `rust-toolchain.toml` |
 
 The Rust stage uses `debian:bookworm-slim` and installs Rust through rustup,
@@ -34,7 +35,7 @@ so it does not depend on a matching `rust:<version>-bookworm` image being publis
 Docker can reuse a cached layer on subsequent builds. Refresh it explicitly with:
 
 ```sh
-docker build --pull --no-cache-filter rust -t local-codex .
+docker build -t no-sync-codex --progress=plain --pull --no-cache-filter rust .
 ```
 
 To select an exact published Rust release, pass `--build-arg RUST_VERSION=1.100.0`.
@@ -61,6 +62,21 @@ compiled image-layer cache requires compiling again.
 For native builds outside Docker, `build-codex-fork.py` without `--binaries-dir`
 still compiles and packages the fork in one invocation.
 
+Fork compilation uses mold by default. To use LLVM LLD instead:
+
+```sh
+docker build -t no-sync-codex --progress=plain --build-arg CODEX_BUILD_LINKER=lld .
+```
+
+The compiler stage installs Debian Bookworm's `mold` package. Selecting it uses
+Clang as the linker driver, disables Rust's implicit LLD selection, and requests
+mold explicitly. Existing Rust flags are preserved. The helper verifies mold's
+signature in all four executables before publishing them. `lld` explicitly selects system LLD through Clang; native builds also accept `--linker mold`.
+Switching linkers invalidates the compilation layer and changes Cargo's build
+fingerprints. Snapshot packaging remains independent of linker selection.
+Bookworm's packaged mold is older than the versions in recent mold benchmarks;
+those benchmark speedups should not be assumed for this package.
+
 The final image contains the selected package under
 `/opt/codex/packages/standalone`, with `codex` on `PATH`. Source trees, Cargo build
 outputs and builder-only dependencies are not copied into the final image.
@@ -72,7 +88,7 @@ categories at launch:
 ```sh
 docker run --rm -it \
   -v "$HOME/.codex:/root/.codex" \
-  local-codex -c sync.enabled=false
+  no-sync-codex -c sync.enabled=false
 ```
 
 The packaged snapshot is available independently of the mounted Codex home.
@@ -94,7 +110,7 @@ ignored by Git. Acquisition refuses to overwrite an existing archive.
 
 ## Launch Codex in the current directory
 
-Add this alias to `~/.bashrc` to launch the `local-codex` image in your current
+Add this alias to `~/.bashrc` to launch the `no-sync-codex` image in your current
 working directory, sharing your Codex authentication and configuration:
 
 ```sh
@@ -102,7 +118,7 @@ alias codex='docker run -it --rm -w /workspace \
   -v "$PWD:/workspace" \
   -v "$HOME/.codex:/root/.codex" \
   -v "$HOME/.config/codex:/root/.config/codex" \
-  local-codex --sandbox danger-full-access'
+  no-sync-codex --sandbox danger-full-access'
 ```
 
 Reload your shell configuration with `source ~/.bashrc`, then run `codex` from
@@ -113,7 +129,7 @@ To freeze remote synchronization for every launch, add `-c sync.enabled=false`
 to the alias command after the image name:
 
 ```sh
-  local-codex --sandbox danger-full-access -c sync.enabled=false'
+  no-sync-codex --sandbox danger-full-access -c sync.enabled=false'
 ```
 
 ## Clean up Docker build cache
