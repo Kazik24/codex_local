@@ -91,6 +91,10 @@ docker run --rm -it \
   no-sync-codex -c sync.enabled=false
 ```
 
+With this fork, `sync.enabled=false` also disables Codex analytics, built-in metrics,
+custom OTEL exports and feedback uploads. `sync.telemetry=true` permits telemetry
+as an explicit exception; `sync.force_disable=true` overrides that exception.
+
 The packaged snapshot is available independently of the mounted Codex home.
 See [the fork's sync documentation](codex/docs/FROZEN-SYNC.md) for individual
 controls and frozen-data behavior.
