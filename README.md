@@ -129,7 +129,7 @@ Reload your shell configuration with `source ~/.bashrc`, then run `codex` from
 any project directory. Additional arguments are forwarded to Codex, for example
 `codex -c sync.enabled=false`.
 
-To freeze remote synchronization for every launch, add `-c sync.enabled=false`
+To disable background syncs and telemetry for every launch while keeping model discovery and workspace routing enabled, add `-c sync.enabled=false`
 to the alias command after the image name:
 
 ```sh
@@ -156,6 +156,7 @@ intact, but subsequent fork builds may need to download and compile dependencies
 again. If you use a separate Buildx builder, prune its cache with
 `docker buildx prune --all` instead.
 
-With the fork, `-c sync.enabled=false -c sync.model_catalog=true` freezes other
-categories while allowing model discovery. Use `-c sync.force_disable=true`
+With the fork, `-c sync.enabled=false` keeps model discovery and workspace routing
+enabled by default. Add `-c sync.model_catalog=false` to freeze the model catalog.
+Use `-c sync.force_disable=true`
 for an unconditional kill switch that overrides all category exceptions.
